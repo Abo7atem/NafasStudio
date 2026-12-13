@@ -5,7 +5,7 @@ from zipfile import ZIP_STORED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "dist" / "NafasStudio"
 MODEL = APP / "_internal" / "whisper-model"
-OUT = ROOT / "release_staging" / "v1.0.1"
+OUT = ROOT / "release_staging" / "v1.0.2"
 
 if not (APP / "NafasStudio.exe").is_file():
     raise SystemExit("Build the application first: dist/NafasStudio/NafasStudio.exe is missing")
