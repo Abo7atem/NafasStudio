@@ -575,11 +575,9 @@ class NafasStudio:
             graph.append(f"[0:a:0]atrim=start={a:.6f}:end={b:.6f},asetpts=PTS-STARTPTS[a{i}]")
             labels.append(f"{('[v'+str(i)+']') if self.has_video else ''}[a{i}]")
         if self.has_video:
+            # Captions are never burned into the picture: they are written to a
+            # separate .srt file next to the exported video.
             graph.append("".join(labels)+f"concat=n={n}:v=1:a=1[vout][aout]")
-            if srt_path:
-                sub_path=str(srt_path).replace("\\","/").replace(":",r"\:").replace("'",r"\'")
-                font_path=str(Path(os.environ.get("WINDIR",r"C:\Windows"))/"Fonts").replace("\\","/").replace(":",r"\:")
-                graph.append(f"[vout]subtitles=filename='{sub_path}':fontsdir='{font_path}':force_style='FontName=Arial,FontSize=24,Outline=2,Shadow=1,Alignment=2,MarginV=76'[vcap]")
         else:
             graph.append("".join(labels)+f"concat=n={n}:v=0:a=1[aout]")
         cmd=[self.ffmpeg,"-y","-hide_banner","-i",str(self.file),"-filter_complex",";".join(graph)]
@@ -587,7 +585,7 @@ class NafasStudio:
             # The filter graph does not scale video, so the source frame size is
             # retained. Use a slower, higher-quality encode and preserve the
             # source audio sample rate to avoid needless quality reduction.
-            cmd += ["-map","[vcap]" if srt_path else "[vout]","-map","[aout]","-c:v","libx264","-preset","slow","-crf","16","-c:a","aac","-b:a","320k","-ar",str(self.audio_sample_rate),"-movflags","+faststart"]
+            cmd += ["-map","[vout]","-map","[aout]","-c:v","libx264","-preset","slow","-crf","16","-c:a","aac","-b:a","320k","-ar",str(self.audio_sample_rate),"-movflags","+faststart"]
         else:
             ext=out.suffix.lower()
             cmd += ["-map","[aout]","-c:a",("flac" if ext==".flac" else "pcm_s16le")]
@@ -728,12 +726,12 @@ class NafasStudio:
                     self._set_busy(False); self._refresh_items(); self.progress.configure(value=100); self.progress_text.config(text="اكتمل تفريغ Whisper")
                     self.caption_check.config(state="normal" if self.caption_words else "disabled")
                     self.export_btn.config(state="normal" if self.items or self.caption_words else "disabled")
-                    self.status.config(text=f"تم تفريغ {len(self.caption_words)} كلمة؛ ظهرت {data[1]} إعادة محتملة. فعّل الكابتشن لإضافته للفيديو.")
+                    self.status.config(text=f"تم تفريغ {len(self.caption_words)} كلمة؛ ظهرت {data[1]} إعادة محتملة. فعّل الكابتشن لتصديره ملف SRT منفصل.")
                 elif kind=="exported":
                     self._set_busy(False); self.progress.configure(value=100); self.progress_text.config(text="اكتمل التصدير")
                     out_path,srt_path=data
                     self.status.config(text=f"تم حفظ الملف: {out_path}"+(f" · الكابتشن: {srt_path}" if srt_path else ""))
-                    messagebox.showinfo("اكتمل التصدير",f"تم حفظ الملف المنظّف بنجاح:\n{out_path}"+(f"\n\nالكابتشن العربي: {srt_path}" if srt_path else ""))
+                    messagebox.showinfo("اكتمل التصدير",f"تم حفظ الملف المنظّف بنجاح:\n{out_path}"+(f"\n\nالكابتشن العربي (ملف منفصل، غير مدمج بالفيديو): {srt_path}" if srt_path else ""))
                 elif kind=="error":
                     self._set_busy(False); self.status.config(text="توقف الإجراء بسبب خطأ."); messagebox.showerror("تعذر إكمال العملية",data)
         except queue.Empty: pass
