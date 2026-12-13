@@ -2,7 +2,7 @@
 
 تطبيق Windows مجاني ومفتوح المصدر لتنظيف الصوت والفيديو من السكتات الطويلة والنحنحة والتكرار الكلامي، مع محرر مراجعة قبل التصدير وكابتشن عربي. واجهة سطح مكتب أصلية، والتحليل يعمل محليًا على جهازك.
 
-![واجهة نَفَس Studio](assets/syria-made.png)
+![نَفَس Studio — تنظيف الصوت والفيديو وإضافة الكابتشن](marketing/nafas-studio-x-thumbnail.png)
 
 ## المزايا
 
@@ -31,7 +31,7 @@
 على Windows مع Python 3.12:
 
 1. نزّل النموذج عبر `python download_model.py`.
-2. جهّز بيئة البناء وثبّت `packaging/requirements-build.txt` مع تبعيات التشغيل.
+2. جهّز البيئة وثبّت التبعيات: `py -3.12 -m venv packaging/venv` ثم `packaging/venv/Scripts/python -m pip install -r packaging/requirements-build.txt`.
 3. ضع `ffmpeg.exe` و`ffprobe.exe` و`ffplay.exe` في `runtime/`.
 4. شغّل `build_exe.ps1` من PowerShell.
 
@@ -49,4 +49,4 @@
 
 - صفحة أبو حاتم: [creators.sa/a7atem](https://creators.sa/a7atem)
 - صنع في سورية.
-- الدعم المالي: راجع زر **Sponsor** أو ملف `.github/FUNDING.yml` عند إضافته.
+- الدعم المالي: زر [**Sponsor**](https://github.com/Abo7atem/NafasStudio) أو [PayPal.Me](https://paypal.me/a7atemm).
