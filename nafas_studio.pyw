@@ -64,6 +64,21 @@ def cached_model() -> str | None:
     return None
 
 
+def normalize_arabic_tokens(text: str) -> list[str]:
+    """Normalize common Arabic spelling differences before comparing utterances."""
+    text = re.sub(r"[\u064b-\u065f\u0670ـ]", "", text.casefold())
+    text = text.translate(str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ة": "ه"}))
+    return [token for token in re.findall(r"[\w\u0600-\u06ff]+", text) if len(token) > 1]
+
+
+def utterance_similarity(left: list[str], right: list[str]) -> tuple[float, int]:
+    """Return whole-utterance similarity and the longest shared word sequence."""
+    ratio = SequenceMatcher(None, " ".join(left), " ".join(right), autojunk=False).ratio()
+    matcher = SequenceMatcher(None, left, right, autojunk=False)
+    longest = max((block.size for block in matcher.get_matching_blocks()), default=0)
+    return ratio, longest
+
+
 class NafasStudio:
     BG = "#f3f6f4"
     PANEL = "#ffffff"
@@ -91,6 +106,7 @@ class NafasStudio:
         self.duration = 0.0
         self.has_video = False
         self.has_audio = True
+        self.audio_sample_rate = 48000
         self.items: list[dict] = []
         self.wave: list[float] = []
         self.caption_words: list[dict] = []
@@ -311,12 +327,15 @@ class NafasStudio:
     def _load_media(self):
         if not self.ffmpeg or not self.ffprobe:
             raise RuntimeError("لم يتم العثور على FFmpeg وFFprobe")
-        cmd = [self.ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+        cmd = [self.ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type,sample_rate",
                "-of", "json", str(self.file)]
         data = json.loads(subprocess.check_output(cmd, stderr=subprocess.STDOUT, text=True, creationflags=self._no_window()))
         self.duration = float(data.get("format", {}).get("duration", 0))
         types = [x.get("codec_type") for x in data.get("streams", [])]
         self.has_video, self.has_audio = "video" in types, "audio" in types
+        audio_stream = next((x for x in data.get("streams", []) if x.get("codec_type") == "audio"), {})
+        try: self.audio_sample_rate = int(audio_stream.get("sample_rate", 48000))
+        except (TypeError, ValueError): self.audio_sample_rate = 48000
         if not self.has_audio:
             raise RuntimeError("الملف لا يحتوي على مسار صوتي")
         # Low-rate PCM gives a lightweight waveform without decoding the whole recording into RAM.
@@ -428,24 +447,28 @@ class NafasStudio:
                         unsure=normalized=="يعني"
                         self.items.append({"start":wstart,"end":wend,"kind":"حشو محتمل" if unsure else "تردد لفظي",
                                            "text":f"راجع كلمة التردد: {token}","include":not unsure,"source":"filler"})
-        # Compare an utterance with the next two; speakers often restart after a short stumble.
+        # Compare nearby utterances even when Whisper split them differently or
+        # Arabic spelling (hamza/taa marbuta/diacritics) differs between takes.
         suggestions=[]
         for index,left in enumerate(transcript):
-            norm=lambda s: [x for x in re.findall(r"[\w\u0600-\u06ff]+",s.casefold()) if len(x)>1]
-            a=norm(left["text"]); matches=[]
-            for right in transcript[index+1:index+3]:
-                if right["start"]-left["end"]>4: break
-                b=norm(right["text"])
-                common=0
-                for x,y in zip(a,b):
-                    if x==y or SequenceMatcher(None,x,y).ratio()>=.72: common+=1
-                    else: break
-                score=SequenceMatcher(None," ".join(a)," ".join(b)).ratio()
-                repeated_prefix=(min(len(a),len(b))>=3 and common>=2 and common/min(len(a),len(b))>=.60)
-                if len(a)>=2 and len(b)>=2 and (score>=.53 or repeated_prefix):
-                    matches.append((max(score,common/max(1,min(len(a),len(b)))),right))
+            a=normalize_arabic_tokens(left["text"]); matches=[]
+            for right in transcript[index+1:index+4]:
+                if right["start"]-left["end"]>7: break
+                b=normalize_arabic_tokens(right["text"])
+                if len(a)<3 or len(b)<3: continue
+                score, shared_run=utterance_similarity(a,b)
+                shorter=min(len(a),len(b))
+                # A long shared sequence catches a restarted sentence even if
+                # Whisper transcribed the first few stumbled words differently.
+                repeated_phrase=(shared_run>=min(4,shorter) and shared_run/shorter>=.55)
+                if score>=.52 or repeated_phrase:
+                    matches.append((score + shared_run/max(1,shorter)*.2,right))
             if matches:
-                right=max(matches,key=lambda m:m[0])[1]
+                right=max(matches,key=lambda match:match[0])[1]
+                # Whisper can emit overlapping chunks; keep only one suggestion
+                # for the same first take instead of stacking duplicate cuts.
+                if any(item["start"] < left["end"] and item["end"] > left["start"] for item in suggestions):
+                    continue
                 suggestions.append({"start": left["start"], "end": left["end"], "kind": "لعثمة / تصحيح",
                                     "text": f"الأولى (مقترح حذف): {left['text']}  ←  التصحيح: {right['text']}",
                                     "include": True, "source": "repeat"})
@@ -561,7 +584,10 @@ class NafasStudio:
             graph.append("".join(labels)+f"concat=n={n}:v=0:a=1[aout]")
         cmd=[self.ffmpeg,"-y","-hide_banner","-i",str(self.file),"-filter_complex",";".join(graph)]
         if self.has_video:
-            cmd += ["-map","[vcap]" if srt_path else "[vout]","-map","[aout]","-c:v","libx264","-preset","veryfast","-crf","19","-c:a","aac","-b:a","192k","-movflags","+faststart"]
+            # The filter graph does not scale video, so the source frame size is
+            # retained. Use a slower, higher-quality encode and preserve the
+            # source audio sample rate to avoid needless quality reduction.
+            cmd += ["-map","[vcap]" if srt_path else "[vout]","-map","[aout]","-c:v","libx264","-preset","slow","-crf","16","-c:a","aac","-b:a","320k","-ar",str(self.audio_sample_rate),"-movflags","+faststart"]
         else:
             ext=out.suffix.lower()
             cmd += ["-map","[aout]","-c:a",("flac" if ext==".flac" else "pcm_s16le")]
