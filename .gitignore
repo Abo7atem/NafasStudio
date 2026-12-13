@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+packaging/venv/
+packaging/build/
+build/
+dist/
+runtime/
+whisper-model/
+*.nafas
+*.wav
+*.mp4
+*.mov
+*.mkv
+*.webm
