@@ -6,6 +6,7 @@ packaging/venv/
 packaging/build/
 build/
 dist/
+release_staging/
 runtime/
 whisper-model/
 *.nafas
