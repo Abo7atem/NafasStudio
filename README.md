@@ -30,8 +30,8 @@
 
 على Windows مع Python 3.12:
 
-1. نزّل النموذج عبر `python download_model.py`.
-2. جهّز البيئة وثبّت التبعيات: `py -3.12 -m venv packaging/venv` ثم `packaging/venv/Scripts/python -m pip install -r packaging/requirements-build.txt`.
+1. جهّز البيئة وثبّت التبعيات: `py -3.12 -m venv packaging/venv` ثم `packaging/venv/Scripts/python -m pip install -r packaging/requirements-build.txt`.
+2. نزّل النموذج إلى مجلد المشروع: `packaging/venv/Scripts/python download_model.py`.
 3. ضع `ffmpeg.exe` و`ffprobe.exe` و`ffplay.exe` في `runtime/`.
 4. شغّل `build_exe.ps1` من PowerShell.
 
